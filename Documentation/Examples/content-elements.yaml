@@ -1,0 +1,209 @@
+# Docshot registry – maintained by "typo3 docshots:sync".
+#
+# Generated (overwritten on every sync): type, ctype, listType, label, group, tabs,
+#   variableFields, status and variants.*.settings / changedFields.
+# Manual (never touched by sync): description, notes, title, skip, strategy, fields,
+#   sampleContent, backendTabs, frontend – on content types and variants.
+# Variants with "manual: true" are kept as they are (own settings allowed).
+# Removed content types/variants get "status: obsolete" instead of being deleted.
+defaults:
+  strategy: single
+  maxVariants: 200
+  backendTabs: auto
+  excludeFields:
+    - CType
+    - list_type
+    - colPos
+    - sys_language_uid
+    - l18n_parent
+    - l10n_parent
+    - hidden
+    - starttime
+    - endtime
+    - fe_group
+    - editlock
+    - categories
+    - rowDescription
+    - sectionIndex
+    - linkToTop
+    - date
+  sampleContent: []
+contentTypes:
+  textmedia:
+    type: CType
+    ctype: textmedia
+    listType: null
+    label: 'Text & Media'
+    group: Default
+    tabs:
+      -
+        index: 0
+        label: General
+        fields:
+          - CType
+          - header
+          - bodytext
+      -
+        index: 1
+        label: Media
+        fields:
+          - assets
+          - imageorient
+          - imagecols
+      -
+        index: 2
+        label: Appearance
+        fields:
+          - layout
+          - frame_class
+    variableFields:
+      imageorient:
+        label: 'Position and alignment'
+        default: '0'
+        values:
+          0: 'Above, center'
+          25: 'In text, right'
+          26: 'In text, left'
+        source: tca
+        tab: 1
+        varied: true
+      imagecols:
+        label: 'Number of columns'
+        default: '2'
+        values:
+          1: '1'
+          2: '2'
+          3: '3'
+        source: tca
+        tab: 1
+        varied: true
+      layout:
+        label: Layout
+        default: '0'
+        values:
+          - Default
+          - 'Layout 1'
+        source: tca
+        tab: 2
+        displayCond: 'FIELD:frame_class:=:default'
+        varied: true
+      frame_class:
+        label: Frame
+        default: default
+        values:
+          default: Default
+          none: 'No frame'
+        source: tca
+        tab: 2
+        varied: true
+    status: active
+    description: 'Text mit Bildern oder Videos.'
+    variants:
+      default:
+        status: active
+        settings: []
+        changedFields: []
+      imageorient-25:
+        status: active
+        settings:
+          imageorient: '25'
+        changedFields:
+          - imageorient
+        title: 'Bild rechts im Text'
+        description: 'Der Text umfließt das Bild.'
+      imageorient-26:
+        status: active
+        settings:
+          imageorient: '26'
+        changedFields:
+          - imageorient
+      imagecols-1:
+        status: active
+        settings:
+          imagecols: '1'
+        changedFields:
+          - imagecols
+      imagecols-3:
+        status: active
+        settings:
+          imagecols: '3'
+        changedFields:
+          - imagecols
+      layout-1:
+        status: active
+        settings:
+          layout: '1'
+        changedFields:
+          - layout
+      frame_class-none:
+        status: active
+        settings:
+          frame_class: none
+        changedFields:
+          - frame_class
+  news_list:
+    type: CType
+    ctype: news_list
+    listType: null
+    label: 'News list'
+    group: Plugins
+    tabs:
+      -
+        index: 0
+        label: General
+        fields:
+          - header
+      -
+        index: 1
+        label: Plugin
+        fields:
+          - pi_flexform
+        sheets:
+          -
+            name: sDEF
+            label: Settings
+          -
+            name: additional
+            label: Additional
+    variableFields:
+      'pi_flexform:sDEF:settings.orderBy':
+        label: 'Sort by'
+        default: datetime
+        values:
+          datetime: Date
+          title: Title
+        source: flexform
+        sheet: sDEF
+        sheetLabel: Settings
+        tab: 1
+        varied: true
+      'pi_flexform:additional:settings.hidePagination':
+        label: 'Hide pagination'
+        default: '0'
+        values:
+          - 'No'
+          - 'Yes'
+        source: flexform
+        sheet: additional
+        sheetLabel: Additional
+        tab: 1
+        varied: true
+    status: active
+    description: ''
+    variants:
+      default:
+        status: active
+        settings: []
+        changedFields: []
+      orderby-title:
+        status: active
+        settings:
+          'pi_flexform:sDEF:settings.orderBy': title
+        changedFields:
+          - 'pi_flexform:sDEF:settings.orderBy'
+      hidepagination-1:
+        status: active
+        settings:
+          'pi_flexform:additional:settings.hidePagination': '1'
+        changedFields:
+          - 'pi_flexform:additional:settings.hidePagination'

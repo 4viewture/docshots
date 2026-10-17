@@ -1,0 +1,39 @@
+services:
+  _defaults:
+    autowire: true
+    autoconfigure: true
+    public: false
+
+  FourViewture\Docshots\:
+    resource: '../Classes/*'
+
+  FourViewture\Docshots\Controller\OpenController:
+    public: true
+
+  FourViewture\Docshots\Command\InitCommand:
+    tags:
+      - name: console.command
+        command: 'docshots:init'
+        description: 'Set up docshot page, backend user, configuration, composer scripts and the playwright-docshots bridge'
+        schedulable: false
+
+  FourViewture\Docshots\Command\SyncCommand:
+    tags:
+      - name: console.command
+        command: 'docshots:sync'
+        description: 'Discover content types and variants and merge them into the registry YAML'
+        schedulable: false
+
+  FourViewture\Docshots\Command\MaterializeCommand:
+    tags:
+      - name: console.command
+        command: 'docshots:materialize'
+        description: 'Create/update the docshot pages and content elements and write the lock file'
+        schedulable: false
+
+  FourViewture\Docshots\Command\RstCommand:
+    tags:
+      - name: console.command
+        command: 'docshots:rst'
+        description: 'Render RST (and optionally .feature) files with docshot instructions'
+        schedulable: false

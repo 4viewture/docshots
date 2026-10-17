@@ -1,0 +1,40 @@
+{
+    "name": "fourviewture/docshots",
+    "type": "typo3-cms-extension",
+    "description": "Generates all variants of TYPO3 content elements, keeps them in a docshot instance and renders RST + Gherkin docshot instructions for frontend and backend screenshots.",
+    "license": "GPL-2.0-or-later",
+    "authors": [
+        {
+            "name": "4Viewture GmbH",
+            "homepage": "https://www.4viewture.de"
+        }
+    ],
+    "require": {
+        "php": "^8.2",
+        "typo3/cms-core": "^13.4 || ^14.0",
+        "typo3/cms-backend": "^13.4 || ^14.0",
+        "typo3/cms-frontend": "^13.4 || ^14.0",
+        "symfony/yaml": "^6.4 || ^7.0"
+    },
+    "suggest": {
+        "typo3/cms-fluid-styled-content": "Renders the core content elements with the #c{uid} anchors used as screenshot selectors"
+    },
+    "autoload": {
+        "psr-4": {
+            "FourViewture\\Docshots\\": "Classes/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "FourViewture\\Docshots\\Tests\\": "Tests/"
+        }
+    },
+    "extra": {
+        "typo3/cms": {
+            "extension-key": "docshots"
+        }
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.0"
+    }
+}

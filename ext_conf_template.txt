@@ -1,0 +1,36 @@
+# Every value can be overridden per call with a CLI option (--be-user, --be-password, --base-url, --pid, ...)
+# or with an environment variable (DOCSHOTS_BE_USER, DOCSHOTS_BE_PASSWORD, DOCSHOTS_BASE_URL, DOCSHOTS_PID, ...).
+# Order: CLI option > environment variable > this configuration.
+
+# cat=instance/10; type=string; label=Backend user: Username the docshot runner logs in with (can be created by docshots:materialize --create-backend-user)
+backendUser = docshots
+
+# cat=instance/20; type=string; label=Backend user password: Prefer the environment variable DOCSHOTS_BE_PASSWORD instead of storing it here
+backendPassword =
+
+# cat=instance/30; type=string; label=Site base URL: Scheme and host the runner reaches the instance with (e.g. https://docshots.ddev.site). Replaces scheme/host of the URLs TYPO3 generates for the docshot pages. Required if the site base is relative.
+siteBaseUrl =
+
+# cat=instance/40; type=int+; label=PID: Page below which one page per content type is created. Also used as TSconfig context for discovery.
+pid = 0
+
+# cat=instance/50; type=string; label=Backend path: Backend entry point
+backendPath = /typo3
+
+# cat=instance/60; type=boolean; label=Enable open route: /typo3/docshots/open?key=... redirects a logged-in user to the edit form of a docshot element
+enableOpenRoute = 1
+
+# cat=files/10; type=string; label=Registry file: YAML list of content types and variants (relative to the project root)
+registryFile = Build/Docshots/content-elements.yaml
+
+# cat=files/20; type=string; label=Lock file: JSON written by docshots:materialize with uids and URLs for the runner
+lockFile = Build/Docshots/docshots.lock.json
+
+# cat=files/30; type=string; label=RST output folder
+rstOutput = Documentation/ContentElements
+
+# cat=files/40; type=string; label=Image template: Figure path of a screenshot in the RST files, relative to the documentation root. {id} = screenshot ID, {lang} = language of the docshot blocks. Must match "output" in docshots.config.ts.
+imageTemplate = /Images/Screenshots/{id}/desktop-light-{lang}.png
+
+# cat=labels/10; type=string; label=Label language: Language of TCA labels in registry and RST (default = English, de = German)
+labelLanguage = default
