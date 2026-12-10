@@ -80,14 +80,27 @@ and the same inside the FlexForm (`pi_flexform:<sheet>:<field>`, sheets become n
 Fields whose `displayCond` is not met are reset to their default, so no variant shows a setting
 an editor could not set.
 
-### Registry (`Build/Docshots/content-elements.yaml`)
+### Registry (`tests/docshots_typo3/registry.yaml` + `tests/docshots_typo3/content-elements/*.yaml`)
+
+One file per content type keeps reviews and merges small: `registry.yaml` holds the defaults and the
+order of the types, `content-elements/<type slug>.yaml` the full entry of one type (`contentTypes: { <key>: … }`).
+The example below shows all of it as one document. A single file with all `contentTypes` (older layout)
+is still read and split on the next sync.
 
 ```yaml
 defaults:
   strategy: single          # none | single | pairwise | full
   maxVariants: 200
   backendTabs: auto         # auto | all | none | [index or label, …]
-  excludeFields: [CType, colPos, hidden, …]
+  excludeFields: [CType, colPos, hidden, …]   # never varied
+  hideFields: [hidden, editlock]  # never varied and not listed in the settings table (per type: fields.hide)
+  sharedFields:             # varied only on the owner type, other types link to it in the settings table
+    header_layout: header   # (the owner gets the field definition from another type if it does not show it)
+    header_type: header
+  records:                  # sample records of other tables, referenced as {record:<name>}
+    news:
+      table: tx_news_domain_model_news      # must be listed in the extension configuration "recordTables"
+      fields: { title: 'Lorem ipsum', teaser: '…', bodytext: '<p>…</p>', datetime: 1767225600 }
   sampleContent: {}         # applies to all types (see below)
 contentTypes:
   textmedia:
@@ -105,11 +118,17 @@ contentTypes:
       exclude: [space_before_class, space_after_class]
       include: []           # if set: vary only these
       fixed: {imagecols: '2'}
+      defaults: {header_layout: '0'}   # other start value, the field stays varied
     sampleContent:
       fields: {header: Unsere Leistungen}
       files: {assets: [EXT:sitepackage/Resources/Public/Docshots/team.jpg]}
       flexform: {}
+      inline:                 # inline child records, relation from the TCA (foreign_table, foreign_field)
+        tx_frsdrklinklist_linklist_main: [{ links: 5, levels: 1 }, { links: '{pid}', levels: 1 }]
     backendTabs: auto
+    selector: '[data-twoclick-id="{uid}"]'   # frontend element, {uid} = element uid (default '#c{uid}')
+    urlParameters:                           # extra parameters of the frontend URL, routed by the site (cHash, enhancers)
+      tx_news_pi1: { action: detail, controller: News, news: '{record:news}' }   # {uid}, {pageUid}, {record:<name>}; also per variant
     variants:
       default: {status: active, settings: {}, changedFields: []}
       imageorient-25:
@@ -117,11 +136,16 @@ contentTypes:
         settings: {imageorient: '25'}       # generated
         changedFields: [imageorient]        # generated
         title: Bild rechts im Text          # manual
+        selector: '#c{uid} .ce-gallery'     # manual, overrides the type selector
         description: Der Text umfließt das Bild.
       my-combination:
         manual: true                        # own variant, kept as is
         settings: {imageorient: '26', frame_class: none}
         title: Links ohne Rahmen
+      frame_class-red:
+        settings: {frame_class: red}        # generated
+        sampleContent:                      # manual, merged over the type's sampleContent
+          files: {assets: [EXT:docshots/Resources/Public/Samples/docshot-landscape.jpg]}   # one image, no gallery
 ```
 
 Strategies:
@@ -151,6 +175,15 @@ vendor/bin/typo3 docshots:materialize --pid=42 --base-url=https://docshots.ddev.
   allowed, or an image/crop configuration in `overrideChildTca`) get `docshot.svg`, other file fields
   `docshot.pdf`, each limited to what the field allows. Files are part of the content hash, so
   changed sample files are re-attached on the next run
+* containers (b13/container) get child elements: per grid column the first allowed CType (else
+  `textmedia`), 3 items if the child is a container itself (accordion, tabs), nested up to 3 levels.
+  Override per type with `children: [{colPos, CType, count, fields, children}]`. Children are keyed
+  `<element key>::<colPos>-<n>` and rebuilt whenever the container is written
+* sample records (`defaults.records`) are created on the docshot root page and marked with
+  `tx_docshots_key = record:<name>` – like EXT:styleguide marks its demo data. Lookup works by that key,
+  records whose name is no longer configured are deleted. Their tables need the column: list them in the
+  extension configuration `recordTables` (default `tx_news_domain_model_news`) and run
+  `typo3 database:updateschema`
 * every text field the type shows gets lorem ipsum unless `sampleContent.fields`, a variant, `fields.fixed`
   or `defaults.excludeFields` sets it: `input` (title-like names such as header/title/name/author → short,
   others → a sentence, cut to `max`), `text` (rich text → HTML paragraphs, plain → two sentences),
@@ -161,7 +194,7 @@ vendor/bin/typo3 docshots:materialize --pid=42 --base-url=https://docshots.ddev.
 * `--create-backend-user` creates the runner's user (admin by default, `--no-backend-user-admin`),
   `--reset-password` updates its password
 
-Lock file (`Build/Docshots/docshots.lock.json`):
+Lock file (`tests/docshots_typo3/docshots.lock.json`):
 
 ```json
 {
@@ -187,10 +220,24 @@ public backend route that requires a logged-in user and redirects to the edit fo
 
 ```bash
 vendor/bin/typo3 docshots:rst --output=Documentation/ContentElements --text-language=de \
-    --features=Build/Docshots/Features
+    --features=tests/docshots_typo3/Features
 ```
 
-One `<type>.rst` per content type plus `Index.rst` (toctree). Each page: description, a table of all
+`Index.rst` is the overview: every content element in its default state with its screenshot (frontend,
+or the first backend tab if `frontend: false`), the description, the number of variants and a link to its
+page, grouped like the new content element wizard. `--index-layout=cards` (default) uses the `card-grid`
+of the TYPO3 documentation theme, `--index-layout=table` a list-table with thumbnails; `--index-title`
+sets the title. The toctree is hidden and only keeps the navigation. The overview images are screenshots of
+the top of each docshot page in the viewport `overview` (`--overview-viewport`): desktop layout with
+`deviceScaleFactor: 0.5`, so every image is 640 × 400 px. `docshots:init` adds this viewport to docshots.config.ts.
+
+Generated RST files of removed or skipped content types are deleted (`--keep-stale` keeps them). Their
+screenshots stay: `docshots:rst` only reports how many screenshot folders no `..  docshot:` block of the
+documentation produces any more – `--prune-images` deletes them. All `.rst` and `.feature` files below
+`--documentation-dir` (default `Documentation`) count, also hand-written pages, and a folder whose name
+appears anywhere in them is kept.
+
+One `<type>.rst` per content type. Each page: description, a table of all
 settings (tab, default, values, varied), and per variant a section with the settings, `..  docshot:`
 blocks for [playwright-docshots](https://github.com/fucodo/fucodo-playwright-docshots) and the figures:
 
@@ -222,18 +269,42 @@ The RST files are always rewritten – texts belong in the registry. See `Docume
 
 ## 4. Runner: playwright-docshots + bridge
 
-`Resources/Private/Playwright/typo3.steps.ts` is copied into the project by `docshots:init`. It adds
+`docshots:init` copies the bridge from `Resources/Private/Playwright/` into the project
+(`<steps>` = folder of the steps entry point of docshots.config.ts):
+
+| File | |
+|---|---|
+| `<steps>/typo3.steps.ts` | steps (generated) |
+| `<steps>/../typo3.ts` | lock file, sessions, login, timeouts (generated) |
+| `<steps>/../typo3.setup.ts` | prepare step, registered as `globalSetup` in `base` of docshots.config.ts (generated) |
+| `<steps>/../backends.ts` | TYPO3 backends to log in to – yours, never overwritten |
 
 ```gherkin
 Angenommen ich öffne das Inhaltselement "<key>" im Backend|Frontend
+Angenommen ich bin im TYPO3-Backend angemeldet als "<backend>"
 Given I open the content element "<key>" in the backend|frontend
+Given I am logged in to the TYPO3 backend as "<backend>"
 ```
 
-It reads the lock file (`DOCSHOTS_LOCK`), logs into the backend (`DOCSHOTS_BE_USER`,
-`DOCSHOTS_BE_PASSWORD`, also from `.env`; the session is reused per worker), opens the edit form
-top-level (no backend iframe) or the frontend page, and sets the element/form as active area.
-Everything else uses the built-in sentences of the runner, so marks, arrows and masks work too:
+**Warmup.** An entry may have `warmup: '<shell command>'`, e.g.
+`docshots: { fromLock: true, warmup: 'ddev exec vendor/bin/typo3 cache:warmup' }`. The prepare step runs
+these commands in parallel before the logins (timeout 5 min); a failing command is only reported.
+`DOCSHOTS_SKIP_WARMUP=1` skips them.
+
+**Sessions.** Before a run, the prepare step logs in every entry of `backends.ts` once – the docshot
+instance from the lock file (`docshots: { fromLock: true }`) and any other system
+(`{ url, username, passwordEnv }`). A stored session is checked with one HTTP request and reused if valid.
+Sessions are stored in `.docshots/auth/<name>.json` (mode 600, gitignored) and shared by all workers;
+a step that finds an expired session logs in again and updates the file. Login failures in the prepare
+step are only reported. `DOCSHOTS_SKIP_SESSIONS=1` skips the prepare step.
+
+**Elements.** The steps read the lock file (`DOCSHOTS_LOCK`), open the edit form top-level (no backend
+iframe) or the frontend page, and set the element/form as active area. Everything else uses the
+built-in sentences of the runner, so marks, arrows and masks work too:
 `Dann markiere das Feld "Position und Ausrichtung" mit "1"` cropped to the form.
+
+**Timeouts** per step in `TIMEOUT` of `typo3.ts`: login 30 s, edit form 15 s, frontend element 10 s;
+everything else uses `navigationTimeout` / `actionTimeout` of the Playwright config.
 
 ```bash
 npx docshots lint

@@ -47,6 +47,8 @@ final class InitCommand extends Command
               4. .env / .gitignore   DOCSHOTS_BE_PASSWORD in .env; .env, lock file and .docshots/ ignored
               5. composer scripts    <prefix>:sync, :materialize, :rst, :shots and <prefix> for all TYPO3 steps
               6. playwright bridge   typo3.steps.ts next to the steps entry point of docshots.config.ts,
+                                     typo3.ts + typo3.setup.ts (prepare step: logs in all TYPO3 backends once,
+                                     registered as globalSetup) and backends.ts (yours) one folder up,
                                      sources.rst extended to the RST output if needed
 
             Run "npx docshots init" before, it creates docshots.config.ts and the steps entry point.
@@ -62,7 +64,7 @@ final class InitCommand extends Command
         $this->addOption('skip-user', null, InputOption::VALUE_NONE, 'Do not create the backend user');
         $this->addOption('skip-composer', null, InputOption::VALUE_NONE, 'Do not add composer scripts');
         $this->addOption('skip-playwright', null, InputOption::VALUE_NONE, 'Do not touch docshots.config.ts and the step files');
-        $this->addOption('force', 'f', InputOption::VALUE_NONE, 'Replace existing composer scripts and the bridge step file');
+        $this->addOption('force', 'f', InputOption::VALUE_NONE, 'Replace existing composer scripts and the generated bridge files (backends.ts is never replaced)');
         SettingsResolver::addOptions($this);
     }
 
@@ -114,9 +116,9 @@ final class InitCommand extends Command
         }
 
         // 2. backend user + password in .env
-        $io->section('Backend user');
         $password = $settings->backendPassword !== '' ? $settings->backendPassword : ($files->envValue('DOCSHOTS_BE_PASSWORD') ?? '');
         if (!$input->getOption('skip-user')) {
+            $io->section('Backend user');
             if ($this->backendUsers->isForeignUser($settings->backendUser)) {
                 $io->writeln(sprintf('  = "%s" exists and was not created by docshots – left untouched', $settings->backendUser));
                 if ($password === '') {
@@ -230,10 +232,19 @@ final class InitCommand extends Command
         if ($steps['entry'] === null) {
             $problems[] = sprintf('No step file in %s calls registerDocshotSteps() – run "npx docshots init".', $files->relative($steps['dir']));
         } else {
-            [$state, $file] = $files->writeBridge($steps['dir'], $steps['entry'], $settings->lockFile, $force);
-            $io->writeln(sprintf('  %s %s%s', ['created' => '+', 'updated' => '~', 'unchanged' => '=', 'kept' => '!'][$state], $files->relative($file), $state === 'kept' ? ' (differs, --force replaces it)' : ''));
+            foreach ($files->writeBridge($steps['dir'], $steps['entry'], $settings->lockFile, $force) as [$state, $file]) {
+                $hint = $state === 'kept' ? (basename($file) === 'backends.ts' ? ' (yours, never replaced)' : ' (differs, --force replaces it)') : '';
+                $io->writeln(sprintf('  %s %s%s', ['created' => '+', 'updated' => '~', 'unchanged' => '=', 'kept' => '!'][$state], $files->relative($file), $hint));
+            }
+            match ($files->ensureGlobalSetup($config, dirname($steps['dir']) . '/' . ProjectFiles::SETUP_FILE)) {
+                'present' => $io->writeln('  = globalSetup (TYPO3 sessions)'),
+                'added' => $io->writeln('  + globalSetup (TYPO3 sessions) in ' . $files->relative($config['file'])),
+                'failed' => $problems[] = sprintf('Add globalSetup: \'./%s\' to "base" in %s.', $files->relative(dirname($steps['dir']) . '/' . ProjectFiles::SETUP_FILE), $files->relative($config['file'])),
+            };
         }
 
+        // re-read: the globalSetup patch above may have changed the file
+        $config = $files->readDocshotsConfig($config['file']) ?? $config;
         $rst = $files->ensureRstSource($config, $settings->rstOutput);
         match ($rst) {
             'covered' => $io->writeln(sprintf('  = sources.rst covers %s', $files->relative($settings->rstOutput))),
@@ -241,6 +252,12 @@ final class InitCommand extends Command
             'failed' => $problems[] = sprintf('Add "%s/*.rst" to sources.rst in %s.', $files->relative($settings->rstOutput), $files->relative($config['file'])),
         };
 
+        match ($files->ensureOverviewViewport($config)) {
+            'present' => $io->writeln('  = viewport "overview" (Index.rst)'),
+            'added' => $io->writeln('  + viewport "overview" (Index.rst, 640 px) in ' . $files->relative($config['file'])),
+            'failed' => $problems[] = sprintf('Add the viewport overview: { width: 1280, height: 800, deviceScaleFactor: 0.5 } to %s.', $files->relative($config['file'])),
+        };
+        $config = $files->readDocshotsConfig($config['file']) ?? $config;
         foreach ($files->missingNames($config, 'viewports', [$viewport]) as $name) {
             $problems[] = sprintf('Viewport "%s" is not defined in %s – add it or use --viewport.', $name, $files->relative($config['file']));
         }

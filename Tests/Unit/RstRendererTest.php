@@ -77,6 +77,42 @@ final class RstRendererTest extends TestCase
         self::assertStringContainsString('.. figure:: /Shots/textmedia__default.backend-tab-0-en.png', $rst);
     }
 
+    public function testHiddenFieldsAreNeitherVariedNorListed(): void
+    {
+        $dispatcher = new class () implements EventDispatcherInterface {
+            public function dispatch(object $event): object
+            {
+                return $event;
+            }
+        };
+        $defaults = ['hideFields' => ['imageorient']] + RegistryFile::defaultDefaults();
+        $registry = (new Synchronizer(new VariantGenerator(), $dispatcher))->sync(
+            ['defaults' => $defaults, 'contentTypes' => []],
+            ['textmedia' => TextmediaDefinition::textmedia()]
+        )['registry'];
+        $type = $registry['contentTypes']['textmedia'];
+        self::assertArrayNotHasKey('imageorient-25', $type['variants']);
+
+        $rst = (new RstRenderer(new ScenarioBuilder('en'), 'en'))->renderType('textmedia', $type, $registry['defaults']);
+        self::assertStringNotContainsString('Position and alignment', $rst);
+        self::assertStringContainsString('   *  - Number of columns', $rst);
+    }
+
+    public function testTabLabelOfMainTabAndSheetGetsAnOrdinal(): void
+    {
+        $registry = $this->registry();
+        $type = $registry['contentTypes']['news_list'];
+        foreach ($type['tabs'] as $i => $tab) {
+            foreach ($tab['sheets'] ?? [] as $j => $sheet) {
+                $type['tabs'][$i]['sheets'][$j]['label'] = $type['tabs'][0]['label'];
+            }
+        }
+        $rst = (new RstRenderer(new ScenarioBuilder('de'), 'de'))->renderType('news_list', $type, $registry['defaults']);
+        $main = $type['tabs'][0]['label'];
+        self::assertStringContainsString('Wenn ich auf den ersten Tab "' . $main . '" klicke', $rst);
+        self::assertStringContainsString('Wenn ich auf den letzten Tab "' . $main . '" klicke', $rst);
+    }
+
     public function testFlexFormSheetsBecomeNestedTabs(): void
     {
         $registry = $this->registry();
@@ -92,6 +128,73 @@ final class RstRendererTest extends TestCase
     {
         $registry = $this->registry();
         $index = (new RstRenderer(new ScenarioBuilder(), 'de'))->renderIndex($registry['contentTypes']);
-        self::assertMatchesRegularExpression('/news_list\n   textmedia/', $index);
+        self::assertMatchesRegularExpression('/:hidden:\n   :titlesonly:\n\n   news_list\n   textmedia/', $index);
+    }
+
+    public function testIndexShowsCardsWithDefaultScreenshot(): void
+    {
+        $registry = $this->registry();
+        $registry['contentTypes']['textmedia']['group'] = 'Standard';
+        $registry['contentTypes']['news_list']['group'] = '';
+        $index = (new RstRenderer(new ScenarioBuilder('de'), 'de'))->renderIndex($registry['contentTypes'], 'Übersicht', $registry['defaults']);
+
+        self::assertStringContainsString("Übersicht\n=========", $index);
+        // groups in registry order, elements without group last
+        self::assertMatchesRegularExpression('/Standard\n=+\n.*Weitere\n=+\n/s', $index);
+        self::assertStringContainsString(
+            "    ..  card:: Text & Media\n\n"
+            . "        ..  card-image:: /Images/Screenshots/textmedia.overview/desktop-light-de.png\n"
+            . "            :alt: Text & Media\n"
+            . "            :position: top\n\n"
+            . "        Text mit Bildern.\n\n",
+            $index
+        );
+        self::assertMatchesRegularExpression('/\n        \d+ Varianten · ``textmedia``\n/', $index);
+        self::assertStringContainsString('..  card-footer:: :ref:`Einstellungen & Varianten <docshots-textmedia>`', $index);
+    }
+
+    public function testIndexTableWithoutImageForTypesWithoutFrontend(): void
+    {
+        $registry = $this->registry();
+        $registry['contentTypes']['textmedia']['frontend'] = false;
+        $index = (new RstRenderer(new ScenarioBuilder('en'), 'en'))->renderIndex($registry['contentTypes'], '', $registry['defaults'], 'table');
+
+        self::assertStringContainsString('.. list-table::', $index);
+        self::assertStringContainsString('   *  - :ref:`Text & Media <docshots-textmedia>`', $index);
+        // no backend image as substitute – it would have another size than the overview images
+        self::assertStringNotContainsString('textmedia__default.backend', $index);
+        self::assertStringNotContainsString('..  docshot: textmedia.overview', $index);
+        self::assertStringContainsString('      - .. image:: /Images/Screenshots/news_list.overview/desktop-light-en.png', $index);
+        self::assertStringNotContainsString('card-grid', $index);
+    }
+
+    public function testOverviewImagesUseTheirOwnViewport(): void
+    {
+        $registry = $this->registry();
+        $template = RstRenderer::withViewport('/Images/Screenshots/{id}/desktop-light-{lang}.webp', 'overview');
+        self::assertSame('/Images/Screenshots/{id}/overview-light-{lang}.webp', $template);
+        $scenarios = new ScenarioBuilder('de', [], [], ['@viewports:overview', '@schemes:light']);
+        $index = (new RstRenderer($scenarios, 'de', '/Images/Screenshots/{id}/desktop-light-{lang}.webp', $template))
+            ->renderIndex($registry['contentTypes'], '', $registry['defaults']);
+
+        self::assertStringContainsString('..  card-image:: /Images/Screenshots/textmedia.overview/overview-light-de.webp', $index);
+        self::assertStringContainsString("..  docshot: textmedia.overview\n    @viewports:overview @schemes:light\n", $index);
+    }
+
+    public function testIndexHasOverviewDocshotBlocksWithOneViewport(): void
+    {
+        $registry = $this->registry();
+        $index = (new RstRenderer(new ScenarioBuilder('de'), 'de'))->renderIndex($registry['contentTypes'], '', $registry['defaults']);
+
+        self::assertStringContainsString('..  docshot-language: de', $index);
+        self::assertStringContainsString(
+            "..  docshot: textmedia.overview\n"
+            . "    @viewports:desktop @schemes:light\n"
+            . "    Angenommen ich öffne das Inhaltselement \"textmedia__default\" im Frontend\n"
+            . "    Und ich arbeite wieder auf der ganzen Seite\n"
+            . "    Und ich scrolle an den Anfang der Seite\n"
+            . "    Dann erstelle einen Screenshot\n",
+            $index
+        );
     }
 }

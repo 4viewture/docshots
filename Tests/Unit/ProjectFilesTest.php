@@ -65,15 +65,59 @@ final class ProjectFilesTest extends TestCase
         self::assertSame($this->root . '/tests/docshots/steps', $steps['dir']);
         self::assertSame($this->root . '/tests/docshots/steps/index.ts', $steps['entry']);
 
-        [$state, $file] = $files->writeBridge($steps['dir'], $steps['entry'], $this->root . '/Build/Docshots/docshots.lock.json', false);
-        self::assertSame('created', $state);
-        $code = (string)file_get_contents($file);
-        self::assertStringContainsString("import { Given } from './index';", $code);
-        self::assertStringContainsString("?? 'Build/Docshots/docshots.lock.json'", $code);
-        self::assertStringNotContainsString('__DOCSHOTS_', $code);
-        self::assertSame('unchanged', $files->writeBridge($steps['dir'], $steps['entry'], $this->root . '/Build/Docshots/docshots.lock.json', false)[0]);
+        $lock = $this->root . '/Build/Docshots/docshots.lock.json';
+        $written = $files->writeBridge($steps['dir'], $steps['entry'], $lock, false);
+        self::assertSame([
+            ['created', $this->root . '/tests/docshots/typo3.ts'],
+            ['created', $this->root . '/tests/docshots/typo3.setup.ts'],
+            ['created', $this->root . '/tests/docshots/backends.ts'],
+            ['created', $this->root . '/tests/docshots/steps/typo3.steps.ts'],
+        ], $written);
+        $stepsCode = (string)file_get_contents($this->root . '/tests/docshots/steps/typo3.steps.ts');
+        self::assertStringContainsString("import { Given } from './index';", $stepsCode);
+        self::assertStringContainsString("import { backends } from '../backends';", $stepsCode);
+        self::assertStringContainsString("} from '../typo3';", $stepsCode);
+        self::assertStringContainsString("?? 'Build/Docshots/docshots.lock.json'", (string)file_get_contents($this->root . '/tests/docshots/typo3.ts'));
+        foreach ($written as [, $file]) {
+            self::assertStringNotContainsString('__DOCSHOTS_', (string)file_get_contents($file));
+        }
+        self::assertSame(['unchanged', 'unchanged', 'unchanged', 'unchanged'], array_column($files->writeBridge($steps['dir'], $steps['entry'], $lock, false), 0));
+
+        // backends.ts belongs to the project – not even --force replaces it
+        file_put_contents($this->root . '/tests/docshots/backends.ts', 'mine');
+        file_put_contents($this->root . '/tests/docshots/typo3.ts', 'old');
+        self::assertSame(['updated', 'unchanged', 'kept', 'unchanged'], array_column($files->writeBridge($steps['dir'], $steps['entry'], $lock, true), 0));
+        self::assertSame('mine', file_get_contents($this->root . '/tests/docshots/backends.ts'));
+
         // the bridge itself is never taken as entry point
         self::assertSame($this->root . '/tests/docshots/steps/index.ts', $files->stepsLocation($files->readDocshotsConfig('docshots.config.ts'))['entry']);
+    }
+
+    public function testGlobalSetupIsAddedToBase(): void
+    {
+        $files = new ProjectFiles($this->root);
+        $setup = $this->root . '/tests/docshots/typo3.setup.ts';
+        $config = $files->readDocshotsConfig('docshots.config.ts');
+        self::assertSame('added', $files->ensureGlobalSetup($config, $setup));
+        self::assertStringContainsString("defineDocshotConfig({\n  base: {\n    globalSetup: './tests/docshots/typo3.setup.ts',", (string)file_get_contents($this->root . '/docshots.config.ts'));
+        self::assertSame('present', $files->ensureGlobalSetup($files->readDocshotsConfig('docshots.config.ts'), $setup));
+
+        file_put_contents($this->root . '/docshots.config.ts', "export default defineDocshotConfig({\n  base: baseConfig,\n  steps: [],\n});\n");
+        self::assertSame('added', $files->ensureGlobalSetup($files->readDocshotsConfig('docshots.config.ts'), $setup));
+        self::assertStringContainsString("  base: {\n    ...baseConfig,\n    globalSetup: './tests/docshots/typo3.setup.ts',", (string)file_get_contents($this->root . '/docshots.config.ts'));
+
+        file_put_contents($this->root . '/docshots.config.ts', "export default defineDocshotConfig({\n  base: {\n    ...baseConfig,\n  },\n});\n");
+        self::assertSame('added', $files->ensureGlobalSetup($files->readDocshotsConfig('docshots.config.ts'), $setup));
+        self::assertStringContainsString("  base: {\n    ...baseConfig,\n    globalSetup: './tests/docshots/typo3.setup.ts',", (string)file_get_contents($this->root . '/docshots.config.ts'));
+    }
+
+    public function testOverviewViewportIsAdded(): void
+    {
+        $files = new ProjectFiles($this->root);
+        file_put_contents($this->root . '/docshots.config.ts', "export default defineDocshotConfig({\n  variants: {\n    viewports: {\n      desktop: { width: 1280, height: 800 },\n    },\n  },\n});\n");
+        self::assertSame('added', $files->ensureOverviewViewport($files->readDocshotsConfig('docshots.config.ts')));
+        self::assertStringContainsString("viewports: {\n      overview: { width: 1280, height: 800, deviceScaleFactor: 0.5 },", (string)file_get_contents($this->root . '/docshots.config.ts'));
+        self::assertSame('present', $files->ensureOverviewViewport($files->readDocshotsConfig('docshots.config.ts')));
     }
 
     public function testComposerScriptsKeepFormattingAndExistingValues(): void

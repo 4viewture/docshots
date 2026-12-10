@@ -25,15 +25,25 @@ final class ScenarioBuilder
             'openBackend' => 'Angenommen ich öffne das Inhaltselement "%s" im Backend',
             'openFrontend' => 'Angenommen ich öffne das Inhaltselement "%s" im Frontend',
             'clickTab' => 'Wenn ich auf den Tab "%s" klicke',
+            'clickTabNth' => 'Wenn ich auf den %s Tab "%s" klicke',
+            'first' => 'ersten',
+            'last' => 'letzten',
             'screenshotNamed' => 'Dann erstelle einen Screenshot "%s"',
             'screenshot' => 'Dann erstelle einen Screenshot',
+            'wholePage' => 'Und ich arbeite wieder auf der ganzen Seite',
+            'pageTop' => 'Und ich scrolle an den Anfang der Seite',
         ],
         'en' => [
             'openBackend' => 'Given I open the content element "%s" in the backend',
             'openFrontend' => 'Given I open the content element "%s" in the frontend',
             'clickTab' => 'When I click the tab "%s"',
+            'clickTabNth' => 'When I click the %s tab "%s"',
+            'first' => 'first',
+            'last' => 'last',
             'screenshotNamed' => 'Then take a screenshot "%s"',
             'screenshot' => 'Then take a screenshot',
+            'wholePage' => 'And I work on the whole page again',
+            'pageTop' => 'And I scroll to the top of the page',
         ],
     ];
 
@@ -44,11 +54,13 @@ final class ScenarioBuilder
      * @param string $language Gherkin language of the blocks (de, en) – must match the document language of the runner
      * @param list<string> $frontendTags e.g. ['@viewports:desktop', '@schemes:light']
      * @param list<string> $backendTags
+     * @param list<string> $overviewTags overview images of Index.rst – one fixed viewport, so all have the same size
      */
     public function __construct(
         private readonly string $language = 'en',
         private readonly array $frontendTags = ['@viewports:desktop', '@schemes:light'],
         private readonly array $backendTags = ['@viewports:desktop', '@schemes:light'],
+        private readonly array $overviewTags = ['@viewports:desktop', '@schemes:light'],
     ) {
         $this->steps = self::STEPS[$language] ?? self::STEPS['en'];
     }
@@ -94,11 +106,12 @@ final class ScenarioBuilder
         if ($screens !== []) {
             $blockId = $globalKey . '.backend';
             $steps = [sprintf($this->steps['openBackend'], $globalKey)];
+            $duplicates = $this->duplicateTabLabels($type);
             foreach ($screens as $screen) {
                 $shot = 'tab-' . $screen['tab'] . ($screen['sheet'] !== null ? '-' . VariantKey::valueToken($screen['sheet']) : '');
-                $steps[] = sprintf($this->steps['clickTab'], $this->stepArgument($screen['tabLabel']));
+                $steps[] = $this->clickTab($screen['tabLabel'], $duplicates, 'first');
                 if ($screen['sheetLabel'] !== null) {
-                    $steps[] = sprintf($this->steps['clickTab'], $this->stepArgument($screen['sheetLabel']));
+                    $steps[] = $this->clickTab($screen['sheetLabel'], $duplicates, 'last');
                 }
                 $steps[] = sprintf($this->steps['screenshotNamed'], $shot);
                 $backend[] = ['id' => $blockId . '-' . $shot, 'tabLabel' => $screen['tabLabel'], 'sheetLabel' => $screen['sheetLabel']];
@@ -113,6 +126,61 @@ final class ScenarioBuilder
             'frontend' => $frontend,
             'backend' => $backend,
         ];
+    }
+
+    /**
+     * Overview image of a content type for Index.rst: the top of its docshot page – the default variant is the
+     * first element there – captured as the visible screen (not cropped to the element), so all overview
+     * images have the same size and show the element as a visitor sees the page.
+     * Null for types without frontend output.
+     *
+     * @return array{id: string, tags: list<string>, steps: list<string>}|null
+     */
+    public function overview(string $typeKey, array $type, string $variantKey, array $variant): ?array
+    {
+        if (($variant['frontend'] ?? $type['frontend'] ?? true) === false) {
+            return null;
+        }
+        return [
+            'id' => VariantKey::typeSlug($typeKey) . '.overview',
+            'tags' => $this->overviewTags,
+            'steps' => [
+                sprintf($this->steps['openFrontend'], VariantKey::global($typeKey, $variantKey)),
+                $this->steps['wholePage'],
+                $this->steps['pageTop'],
+                $this->steps['screenshot'],
+            ],
+        ];
+    }
+
+    /**
+     * Tab click; a label used for a main tab and a FlexForm sheet tab gets an ordinal:
+     * main tabs come first in the form ("den ersten Tab"), sheet tabs later ("den letzten Tab").
+     *
+     * @param array<string, true> $duplicates
+     */
+    private function clickTab(string $label, array $duplicates, string $position): string
+    {
+        $label = $this->stepArgument($label);
+        return isset($duplicates[$label])
+            ? sprintf($this->steps['clickTabNth'], $this->steps[$position], $label)
+            : sprintf($this->steps['clickTab'], $label);
+    }
+
+    /**
+     * @return array<string, true> labels that are used for a main tab and a sheet tab of the type
+     */
+    private function duplicateTabLabels(array $type): array
+    {
+        $main = [];
+        $sheets = [];
+        foreach ($type['tabs'] ?? [] as $tab) {
+            $main[$this->stepArgument((string)$tab['label'])] = true;
+            foreach ($tab['sheets'] ?? [] as $sheet) {
+                $sheets[$this->stepArgument((string)$sheet['label'])] = true;
+            }
+        }
+        return array_intersect_key($main, $sheets);
     }
 
     /**

@@ -13,8 +13,8 @@ use FourViewture\Docshots\Variant\VariantKey;
 final class RegistryMerger
 {
     public const GENERATED_TYPE_KEYS = ['type', 'ctype', 'listType', 'label', 'group', 'tabs', 'variableFields', 'status'];
-    public const MANUAL_TYPE_KEYS = ['title', 'description', 'notes', 'skip', 'strategy', 'fields', 'sampleContent', 'backendTabs', 'frontend', 'selector'];
-    public const MANUAL_VARIANT_KEYS = ['title', 'description', 'notes', 'skip', 'backendTabs', 'frontend', 'manual'];
+    public const MANUAL_TYPE_KEYS = ['title', 'description', 'notes', 'skip', 'strategy', 'fields', 'sampleContent', 'backendTabs', 'frontend', 'selector', 'children', 'parent', 'urlParameters', 'page', 'maxHeight'];
+    public const MANUAL_VARIANT_KEYS = ['title', 'description', 'notes', 'skip', 'sampleContent', 'backendTabs', 'frontend', 'selector', 'urlParameters', 'maxHeight', 'manual'];
 
     /** @var array{added: list<string>, obsolete: list<string>, reactivated: list<string>} */
     private array $report = ['added' => [], 'obsolete' => [], 'reactivated' => []];

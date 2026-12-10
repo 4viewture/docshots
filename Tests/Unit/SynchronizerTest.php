@@ -6,6 +6,8 @@ namespace FourViewture\Docshots\Tests\Unit;
 
 use FourViewture\Docshots\Registry\RegistryFile;
 use FourViewture\Docshots\Registry\Synchronizer;
+use FourViewture\Docshots\Rst\RstRenderer;
+use FourViewture\Docshots\Rst\ScenarioBuilder;
 use FourViewture\Docshots\Tests\Unit\Fixtures\TextmediaDefinition;
 use FourViewture\Docshots\Variant\VariantGenerator;
 use PHPUnit\Framework\TestCase;
@@ -49,6 +51,8 @@ final class SynchronizerTest extends TestCase
         $registry['contentTypes']['textmedia']['description'] = 'Text with images.';
         $registry['contentTypes']['textmedia']['fields'] = ['exclude' => ['layout'], 'fixed' => ['imagecols' => '2']];
         $registry['contentTypes']['textmedia']['variants']['imageorient-25']['title'] = 'Image right of the text';
+        $registry['contentTypes']['textmedia']['selector'] = '[data-ce="{uid}"]';
+        $registry['contentTypes']['textmedia']['variants']['imageorient-25']['selector'] = '#c{uid} .ce-gallery';
         $registry['contentTypes']['textmedia']['variants']['my-combo'] = [
             'manual' => true,
             'settings' => ['imageorient' => '26', 'frame_class' => 'none'],
@@ -60,12 +64,53 @@ final class SynchronizerTest extends TestCase
 
         self::assertSame('Text with images.', $type['description']);
         self::assertSame('Image right of the text', $type['variants']['imageorient-25']['title']);
+        self::assertSame('[data-ce="{uid}"]', $type['selector']);
+        self::assertSame('#c{uid} .ce-gallery', $type['variants']['imageorient-25']['selector']);
         self::assertFalse($type['variableFields']['layout']['varied']);
         self::assertFalse($type['variableFields']['imagecols']['varied']);
         // imagecols is fixed now -> its old variants become obsolete, manual one stays active
         self::assertSame('obsolete', $type['variants']['imagecols-3']['status']);
         self::assertSame('active', $type['variants']['my-combo']['status']);
         self::assertSame(['imageorient', 'frame_class'], $type['variants']['my-combo']['changedFields']);
+    }
+
+    public function testSharedFieldsAreOnlyVariedOnTheirOwner(): void
+    {
+        $registry = $this->emptyRegistry();
+        $registry['defaults']['sharedFields'] = ['imagecols' => 'news_list'];
+        $result = $this->synchronizer()->sync($registry, [
+            'textmedia' => TextmediaDefinition::textmedia(),
+            'news_list' => TextmediaDefinition::plugin(),
+        ])['registry'];
+
+        $textmedia = $result['contentTypes']['textmedia'];
+        self::assertSame([], array_filter(array_keys($textmedia['variants']), static fn (string $key): bool => str_starts_with($key, 'imagecols-')));
+        self::assertFalse($textmedia['variableFields']['imagecols']['varied']);
+        self::assertSame('news_list', $textmedia['variableFields']['imagecols']['sharedWith']);
+
+        // the owner does not show the field itself, it gets the definition of textmedia
+        $owner = $result['contentTypes']['news_list'];
+        self::assertTrue($owner['variableFields']['imagecols']['varied']);
+        self::assertArrayHasKey('imagecols-3', $owner['variants']);
+        // the owner keeps its position
+        self::assertSame(['textmedia', 'news_list'], array_keys($result['contentTypes']));
+
+        $rst = (new RstRenderer(new ScenarioBuilder('de'), 'de'))->renderType('textmedia', $textmedia, $result['defaults']);
+        self::assertStringContainsString('      - siehe :ref:`docshots-news_list`', $rst);
+    }
+
+    public function testFieldDefaultsChangeTheStartValueButKeepTheField(): void
+    {
+        $sync = $this->synchronizer();
+        $registry = $sync->sync($this->emptyRegistry(), ['textmedia' => TextmediaDefinition::textmedia()])['registry'];
+        $registry['contentTypes']['textmedia']['fields'] = ['defaults' => ['imagecols' => '3']];
+        $type = $sync->sync($registry, ['textmedia' => TextmediaDefinition::textmedia()])['registry']['contentTypes']['textmedia'];
+
+        self::assertSame('3', $type['variableFields']['imagecols']['default']);
+        self::assertTrue($type['variableFields']['imagecols']['varied']);
+        // the old default (2) is a variant now, the new one is not
+        self::assertSame('active', $type['variants']['imagecols-2']['status']);
+        self::assertSame('obsolete', $type['variants']['imagecols-3']['status']);
     }
 
     public function testVanishedTypeBecomesObsolete(): void

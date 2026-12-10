@@ -20,11 +20,14 @@ backendPath = /typo3
 # cat=instance/60; type=boolean; label=Enable open route: /typo3/docshots/open?key=... redirects a logged-in user to the edit form of a docshot element
 enableOpenRoute = 1
 
-# cat=files/10; type=string; label=Registry file: YAML list of content types and variants (relative to the project root)
-registryFile = Build/Docshots/content-elements.yaml
+# cat=instance/70; type=string; label=Record tables: Tables for sample records (registry defaults.records). They get the column tx_docshots_key, so docshots finds and cleans up its records. Run "database:updateschema" after changing this.
+recordTables = tx_news_domain_model_news
+
+# cat=files/10; type=string; label=Registry file: defaults and order of the content types (relative to the project root); one YAML per content type in content-elements/ next to it
+registryFile = tests/docshots_typo3/registry.yaml
 
 # cat=files/20; type=string; label=Lock file: JSON written by docshots:materialize with uids and URLs for the runner
-lockFile = Build/Docshots/docshots.lock.json
+lockFile = tests/docshots_typo3/docshots.lock.json
 
 # cat=files/30; type=string; label=RST output folder
 rstOutput = Documentation/ContentElements

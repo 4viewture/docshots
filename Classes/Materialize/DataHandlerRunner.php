@@ -98,6 +98,44 @@ final class DataHandlerRunner
             ->fetchFirstColumn());
     }
 
+    /**
+     * @return list<int> uids of the inline children of a record (foreign_field relation)
+     */
+    public function findInlineChildren(string $table, string $foreignField, int $parentUid): array
+    {
+        $queryBuilder = $this->connectionPool->getQueryBuilderForTable($table);
+        $queryBuilder->getRestrictions()->removeAll()->add(GeneralUtility::makeInstance(DeletedRestriction::class));
+        return array_map('intval', $queryBuilder->select('uid')
+            ->from($table)
+            ->where($queryBuilder->expr()->eq($foreignField, $queryBuilder->createNamedParameter($parentUid, \TYPO3\CMS\Core\Database\Connection::PARAM_INT)))
+            ->executeQuery()
+            ->fetchFirstColumn());
+    }
+
+    /**
+     * Sample records of a table that docshots created (tx_docshots_key starts with $prefix).
+     *
+     * @return array<string, int> key => uid
+     */
+    public function findKeyedRecords(string $table, string $prefix): array
+    {
+        $queryBuilder = $this->connectionPool->getQueryBuilderForTable($table);
+        $queryBuilder->getRestrictions()->removeAll()->add(GeneralUtility::makeInstance(DeletedRestriction::class));
+        $rows = $queryBuilder->select('uid', 'tx_docshots_key')
+            ->from($table)
+            ->where($queryBuilder->expr()->like(
+                'tx_docshots_key',
+                $queryBuilder->createNamedParameter($queryBuilder->escapeLikeWildcards($prefix) . '%')
+            ))
+            ->executeQuery()
+            ->fetchAllAssociative();
+        $result = [];
+        foreach ($rows as $row) {
+            $result[(string)$row['tx_docshots_key']] = (int)$row['uid'];
+        }
+        return $result;
+    }
+
     public function pageExists(int $uid): bool
     {
         $queryBuilder = $this->connectionPool->getQueryBuilderForTable('pages');

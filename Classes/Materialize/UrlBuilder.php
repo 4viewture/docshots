@@ -21,11 +21,15 @@ final class UrlBuilder
 {
     public function __construct(private readonly SiteFinder $siteFinder) {}
 
-    public function pageUrl(int $pageUid, DocshotsSettings $settings): string
+    /**
+     * @param array<string, mixed> $parameters additional query parameters (e.g. tx_news_pi1[news]),
+     *        routed by the site (route enhancers, cHash)
+     */
+    public function pageUrl(int $pageUid, DocshotsSettings $settings, array $parameters = []): string
     {
         try {
             $site = $this->siteFinder->getSiteByPageId($pageUid);
-            $uri = $site->getRouter()->generateUri($pageUid);
+            $uri = $site->getRouter()->generateUri($pageUid, $parameters);
         } catch (\Throwable $e) {
             if ($settings->siteBaseUrl === '') {
                 throw new \RuntimeException(
@@ -34,7 +38,7 @@ final class UrlBuilder
                     $e
                 );
             }
-            return $settings->siteBaseUrl . '/index.php?id=' . $pageUid;
+            return $settings->siteBaseUrl . '/index.php?' . http_build_query(['id' => $pageUid] + $parameters);
         }
         return (string)$this->withBase($uri, $settings);
     }

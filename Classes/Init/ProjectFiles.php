@@ -14,8 +14,9 @@ namespace FourViewture\Docshots\Init;
 final class ProjectFiles
 {
     public const NPM_DEFAULT_OUTPUT = 'Documentation/Images/Screenshots/{id}/{viewport}-{scheme}-{lang}.png';
-    private const BRIDGE_TEMPLATE = __DIR__ . '/../../Resources/Private/Playwright/typo3.steps.ts';
+    private const TEMPLATES = __DIR__ . '/../../Resources/Private/Playwright/';
     private const BRIDGE_FILE = 'typo3.steps.ts';
+    public const SETUP_FILE = 'typo3.setup.ts';
 
     public function __construct(private readonly string $root) {}
 
@@ -237,31 +238,105 @@ final class ProjectFiles
     }
 
     /**
-     * @return array{0: 'created'|'updated'|'unchanged'|'kept', 1: string} state, file
+     * Writes the TYPO3 bridge:
+     *   <support>/typo3.ts         shared code: lock file, sessions, login   (generated)
+     *   <support>/typo3.setup.ts   prepare step (globalSetup)                 (generated)
+     *   <support>/backends.ts      TYPO3 backends to log in to                (created once, never overwritten)
+     *   <steps>/typo3.steps.ts     steps                                     (generated)
+     * <support> is the parent of the steps folder, so the shared files are not loaded as step files.
+     *
+     * @return list<array{0: 'created'|'updated'|'unchanged'|'kept', 1: string}> state, file
      */
     public function writeBridge(string $stepsDir, string $entryFile, string $lockFile, bool $force): array
     {
-        $import = $this->importPath($stepsDir, $entryFile);
-        $content = strtr((string)file_get_contents(self::BRIDGE_TEMPLATE), [
-            '__DOCSHOTS_STEPS_IMPORT__' => $import,
+        $supportDir = dirname($stepsDir);
+        $replacements = [
+            '__DOCSHOTS_STEPS_IMPORT__' => $this->importPath($stepsDir, $entryFile),
+            '__DOCSHOTS_SUPPORT_IMPORT__' => $this->importPath($stepsDir, $supportDir . '/typo3.ts'),
+            '__DOCSHOTS_BACKENDS_IMPORT__' => $this->importPath($stepsDir, $supportDir . '/backends.ts'),
             '__DOCSHOTS_LOCK__' => $this->relative($lockFile),
-        ]);
-        $target = $stepsDir . '/' . self::BRIDGE_FILE;
+        ];
+        $files = [
+            [$supportDir . '/typo3.ts', 'typo3.ts', $force],
+            [$supportDir . '/' . self::SETUP_FILE, self::SETUP_FILE, $force],
+            [$supportDir . '/backends.ts', 'backends.ts', false],
+            [$stepsDir . '/' . self::BRIDGE_FILE, self::BRIDGE_FILE, $force],
+        ];
+        $result = [];
+        foreach ($files as [$target, $template, $replace]) {
+            $result[] = [$this->writeGenerated($target, strtr((string)file_get_contents(self::TEMPLATES . $template), $replacements), $replace), $target];
+        }
+        return $result;
+    }
+
+    /**
+     * Registers the prepare step as globalSetup in the "base" of docshots.config.ts
+     * (playwright-docshots passes base on to Playwright).
+     *
+     * @return 'present'|'added'|'failed'
+     */
+    public function ensureGlobalSetup(array $config, string $setupFile): string
+    {
+        $path = './' . $this->relative($setupFile);
+        if (str_contains($config['code'], self::SETUP_FILE)) {
+            return 'present';
+        }
+        $entry = "globalSetup: '" . $path . "',            // logs in all TYPO3 backends once (backends.ts)";
+        $patterns = [
+            '/\bbase\s*:\s*(\w+)\s*,/' => static fn (array $m): string => 'base: {' . "\n    ...{$m[1]},\n    " . $entry . "\n  },",
+            // after a leading "...baseConfig," so a globalSetup of the base config does not override it
+            '/\bbase\s*:\s*\{(\s*\.\.\.[\w.]+\s*,[^\n]*)?/' => static fn (array $m): string => $m[0] . "\n    " . $entry,
+            '/\bdefineDocshotConfig\s*\(\s*\{/' => static fn (array $m): string => $m[0] . "\n  base: {\n    " . $entry . "\n  },",
+        ];
+        foreach ($patterns as $pattern => $replacement) {
+            $code = (string)preg_replace_callback($pattern, $replacement, $config['code'], 1, $count);
+            if ($count > 0) {
+                file_put_contents($config['file'], $code);
+                return 'added';
+            }
+        }
+        return 'failed';
+    }
+
+    /**
+     * Adds the viewport of the overview images of Index.rst: desktop layout, half resolution (640 × 400 px files).
+     *
+     * @return 'present'|'added'|'failed'
+     */
+    public function ensureOverviewViewport(array $config, string $name = 'overview'): string
+    {
+        if ($this->missingNames($config, 'viewports', [$name]) === []) {
+            return 'present';
+        }
+        $entry = $name . ": { width: 1280, height: 800, deviceScaleFactor: 0.5 },   // Index.rst overview images, 640 px wide";
+        $code = (string)preg_replace('/(\bviewports\s*:\s*\{)/', "$1\n      " . $entry, $config['code'], 1, $count);
+        if ($count === 0) {
+            return 'failed';
+        }
+        file_put_contents($config['file'], $code);
+        return 'added';
+    }
+
+    /**
+     * @return 'created'|'updated'|'unchanged'|'kept'
+     */
+    private function writeGenerated(string $target, string $content, bool $replace): string
+    {
         if (is_file($target)) {
             if ((string)file_get_contents($target) === $content) {
-                return ['unchanged', $target];
+                return 'unchanged';
             }
-            if (!$force) {
-                return ['kept', $target];
+            if (!$replace) {
+                return 'kept';
             }
             file_put_contents($target, $content);
-            return ['updated', $target];
+            return 'updated';
         }
-        if (!is_dir($stepsDir)) {
-            mkdir($stepsDir, 0775, true);
+        if (!is_dir(dirname($target))) {
+            mkdir(dirname($target), 0775, true);
         }
         file_put_contents($target, $content);
-        return ['created', $target];
+        return 'created';
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
